@@ -1,5 +1,6 @@
 import { google } from '@ai-sdk/google';
-import { cosineSimilarity, embed, embedMany } from 'ai';
+import { embed, embedMany } from 'ai';
+import { getPgPool } from '@/lib/db/pool';
 import { COMPANY_SOPS, type SopDocument } from './sops';
 
 export interface SopSearchResult {
@@ -7,42 +8,76 @@ export interface SopSearchResult {
   score: number;
 }
 
-interface EmbeddedSop {
-  doc: SopDocument;
-  embedding: number[];
+const EMBEDDING_MODEL = google.embeddingModel('gemini-embedding-001');
+
+function toVectorSql(values: number[]): string {
+  return `[${values.map((n) => Number(n)).join(',')}]`;
 }
 
-let cachedIndex: EmbeddedSop[] | null = null;
-
-async function getSopIndex(): Promise<EmbeddedSop[]> {
-  if (cachedIndex) return cachedIndex;
-
-  const embeddingModel = google.embeddingModel('gemini-embedding-001');
+export async function seedSopsToPostgres(): Promise<void> {
+  const pool = getPgPool();
   const { embeddings } = await embedMany({
-    model: embeddingModel,
+    model: EMBEDDING_MODEL,
     values: COMPANY_SOPS.map((doc) => `${doc.title}\n${doc.content}`),
   });
 
-  cachedIndex = COMPANY_SOPS.map((doc, i) => ({
-    doc,
-    embedding: embeddings[i],
-  }));
+  for (let i = 0; i < COMPANY_SOPS.length; i++) {
+    const doc = COMPANY_SOPS[i];
+    const vectorLiteral = toVectorSql(embeddings[i]);
 
-  return cachedIndex;
+    await pool.query(
+      `
+      INSERT INTO sops (id, title, category, content, embedding, updated_at)
+      VALUES ($1, $2, $3, $4, $5::vector, NOW())
+      ON CONFLICT (id) DO UPDATE SET
+        title = EXCLUDED.title,
+        category = EXCLUDED.category,
+        content = EXCLUDED.content,
+        embedding = EXCLUDED.embedding,
+        updated_at = NOW()
+      `,
+      [doc.id, doc.title, doc.category, doc.content, vectorLiteral]
+    );
+  }
 }
 
 export async function searchSops(query: string, topK = 2): Promise<SopSearchResult[]> {
-  const index = await getSopIndex();
+  const pool = getPgPool();
   const { embedding: queryEmbedding } = await embed({
-    model: google.embeddingModel('gemini-embedding-001'),
+    model: EMBEDDING_MODEL,
     value: query,
   });
 
-  return index
-    .map((item) => ({
-      doc: item.doc,
-      score: cosineSimilarity(queryEmbedding, item.embedding),
-    }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, topK);
+  const queryVector = toVectorSql(queryEmbedding);
+  const { rows } = await pool.query<{
+    id: string;
+    title: string;
+    category: SopDocument['category'];
+    content: string;
+    similarity: number;
+  }>(
+    `
+    SELECT
+      id,
+      title,
+      category,
+      content,
+      1 - (embedding <=> $1::vector) AS similarity
+    FROM sops
+    WHERE embedding IS NOT NULL
+    ORDER BY embedding <=> $1::vector ASC
+    LIMIT $2
+    `,
+    [queryVector, topK]
+  );
+
+  return rows.map((row) => ({
+    doc: {
+      id: row.id,
+      title: row.title,
+      category: row.category,
+      content: row.content,
+    },
+    score: Number(row.similarity),
+  }));
 }
