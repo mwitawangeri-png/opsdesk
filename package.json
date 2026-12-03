@@ -15,6 +15,7 @@
     "@ai-sdk/react": "^4.0.188",
     "@types/pg": "^8.23.1",
     "ai": "^7.0.183",
+    "dotenv": "^18.0.10",
     "next": "16.4.6",
     "pg": "^8.23.1",
     "react": "19.3.0",
@@ -29,6 +30,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
