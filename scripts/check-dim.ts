@@ -14,6 +14,10 @@ async function main() {
   const { embedding } = await embed({
     model: google.embeddingModel('gemini-embedding-001'),
     value: 'dimension check',
+    providerOptions: {
+      google: {
+        outputDimensionality: 1536,
+      }},
   });
 
   console.log('Embedding dimension:', embedding.length);

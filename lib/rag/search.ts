@@ -19,6 +19,10 @@ export async function seedSopsToPostgres(): Promise<void> {
   const { embeddings } = await embedMany({
     model: EMBEDDING_MODEL,
     values: COMPANY_SOPS.map((doc) => `${doc.title}\n${doc.content}`),
+    providerOptions: {
+      google: {
+        outputDimensionality: 1536,
+      }},
   });
 
   for (let i = 0; i < COMPANY_SOPS.length; i++) {
@@ -46,6 +50,10 @@ export async function searchSops(query: string, topK = 2): Promise<SopSearchResu
   const { embedding: queryEmbedding } = await embed({
     model: EMBEDDING_MODEL,
     value: query,
+    providerOptions: {
+      google: {
+        outputDimensionality: 1536,
+      }},
   });
 
   const queryVector = toVectorSql(queryEmbedding);
