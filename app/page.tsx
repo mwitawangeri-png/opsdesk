@@ -3,7 +3,12 @@
 import { useState } from 'react';
 import { useChat } from '@ai-sdk/react';
 
-export default function OpsDeskChatPage() {
+import { OpsDeskWidget } from '@/components/opsdesk-widget';
+import { getOpsDeskConfig } from '@/lib/config/opsdesk';
+
+export default function HomePage() {
+  const { brandName } = getOpsDeskConfig();
+
   const [input, setInput] = useState('');
   const { messages, sendMessage, status } = useChat();
 
@@ -16,35 +21,19 @@ export default function OpsDeskChatPage() {
   };
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col p-6">
-      <h1 className="mb-4 text-xl font-semibold">OpsDesk — SOP &amp; Triage Agent</h1>
-
-      <div className="mb-4 flex-1 space-y-3 overflow-y-auto rounded border p-4">
-        {messages.map((message) => (
-          <div key={message.id} className="whitespace-pre-wrap">
-            <strong>{message.role === 'user' ? 'You: ' : 'OpsDesk: '}</strong>
-            {message.parts.map((part, index) =>
-              part.type === 'text' ? <span key={index}>{part.text}</span> : null
-            )}
-          </div>
-        ))}
+    <main className="min-h-screen bg-zinc-100 p-8 text-zinc-900">
+      <div className="mx-auto max-w-4xl rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm">
+        <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
+          Operations Portal
+        </p>
+        <h1 className="mt-2 text-2xl font-bold">{brandName} Workspace</h1>
+        <p className="mt-2 text-sm text-zinc-600">
+          Use the floating chat button in the bottom-right corner to check SOPs, review
+          refund or SLA thresholds, or escalate exceptions.
+        </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex gap-2">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about an SOP or escalation rule..."
-          className="flex-1 rounded border px-3 py-2"
-        />
-        <button
-          type="submit"
-          disabled={status !== 'ready'}
-          className="rounded bg-black px-4 py-2 text-white disabled:opacity-50"
-        >
-          {status === 'streaming' ? 'Thinking...' : 'Send'}
-        </button>
-      </form>
+      <OpsDeskWidget brandName={brandName} />
     </main>
   );
 }

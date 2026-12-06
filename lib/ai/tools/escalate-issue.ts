@@ -8,14 +8,14 @@ function extractTicketId(payload: unknown): string | null {
   }
 
   const record = payload as Record<string, unknown>;
-  if (typeof record.ticketId === 'string' && record.ticketId.length > 0) {
-    return record.ticketId;
+  if (typeof record.ticketId === 'string' && record.ticketId.trim().length > 0) {
+    return record.ticketId.trim();
   }
 
   if (record.escalation && typeof record.escalation === 'object') {
     const nested = record.escalation as Record<string, unknown>;
-    if (typeof nested.ticketId === 'string' && nested.ticketId.length > 0) {
-      return nested.ticketId;
+    if (typeof nested.ticketId === 'string' && nested.ticketId.trim().length > 0) {
+      return nested.ticketId.trim();
     }
   }
 
@@ -30,24 +30,28 @@ export const escalateIssueTool = tool({
     category: z.enum(['refunds', 'sla', 'escalation', 'general']).default('general'),
     sopId: z
       .string()
+      .trim()
       .min(1)
+      .max(100)
       .optional()
       .describe('Related SOP ID if one was retrieved, e.g. sop-refund-01'),
     summary: z
       .string()
+      .trim()
       .min(5)
+      .max(1500)
       .describe('Concise operational summary of the issue and why escalation is needed'),
     customer: z
       .object({
-        name: z.string().optional(),
-        email: z.string().optional(),
-        accountId: z.string().optional(),
+        name: z.string().trim().max(120).optional(),
+        email: z.string().trim().email().optional(),
+        accountId: z.string().trim().max(120).optional(),
       })
       .optional(),
   }),
   execute: async ({ severity, category, sopId, summary, customer }) => {
-    const webhookUrl = process.env.N8N_ESCALATION_WEBHOOK_URL;
-    const webhookSecret = process.env.N8N_WEBHOOK_SECRET;
+    const webhookUrl = process.env.N8N_ESCALATION_WEBHOOK_URL?.trim();
+    const webhookSecret = process.env.N8N_WEBHOOK_SECRET?.trim();
 
     if (!webhookUrl || !webhookSecret) {
       const errorMessage =
@@ -83,6 +87,7 @@ export const escalateIssueTool = tool({
           summary,
           customer,
         }),
+        signal: AbortSignal.timeout(10_000),
       });
 
       const rawText = await response.text();
@@ -134,8 +139,13 @@ export const escalateIssueTool = tool({
         escalation: parsedBody,
       };
     } catch (err) {
-      const errorMessage =
-        err instanceof Error ? err.message : 'Failed to reach n8n escalation webhook.';
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      const errorMessage = isTimeout
+        ? 'n8n escalation webhook timed out after 10 seconds.'
+        : err instanceof Error
+          ? err.message
+          : 'Failed to reach n8n escalation webhook.';
 
       await recordEscalationAudit({
         sopId,
