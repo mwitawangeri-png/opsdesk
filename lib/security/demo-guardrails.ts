@@ -1,0 +1,66 @@
+import crypto from 'node:crypto';
+import { cookies } from 'next/headers';
+import { pool } from '@/lib/db/pool';
+
+export const DEMO_SESSION_COOKIE = 'opsdesk_session';
+
+export const DEMO_LIMITS = {
+  maxMessagesPerSession: 12,
+  maxEstimatedTokensPerSession: 24_000,
+  maxEscalationsPerSession: 2,
+  maxRequestsPerMinute: 6,
+  maxDailyRequests: 250,
+  maxDailyEstimatedTokens: 400_000,
+  maxInputChars: 2_000,
+} as const;
+
+export function estimateTokensFromText(text: string): number {
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+export function isBypassAuthorized(req: Request): boolean {
+  const secret = process.env.DEMO_BYPASS_SECRET?.trim();
+  if (!secret) return false;
+  const provided = req.headers.get('x-opsdesk-bypass-key')?.trim();
+  return Boolean(provided && crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(secret)));
+}
+
+export async function getOrCreateSessionId(): Promise<{
+  sessionId: string;
+  isNew: boolean;
+}> {
+  const cookieStore = await cookies();
+  const existing = cookieStore.get(DEMO_SESSION_COOKIE)?.value;
+  if (existing && /^[a-f0-9-]{16,64}$/i.test(existing)) {
+    return { sessionId: existing, isNew: false };
+  }
+  return { sessionId: crypto.randomUUID(), isNew: true };
+}
+
+export function applySessionCookie(
+  res: Response,
+  sessionId: string
+): Response {
+  const isProd = process.env.NODE_ENV === 'production';
+  const parts = [
+    `${DEMO_SESSION_COOKIE}=${encodeURIComponent(sessionId)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${60 * 60 * 24 * 7}`,
+  ];
+  if (isProd) parts.push('Secure');
+  res.headers.append('Set-Cookie', parts.join('; '));
+  return res;
+}
+
+export async function ensureTesterSessionRow(sessionId: string): Promise<void> {
+  await pool.query(
+    `
+    INSERT INTO tester_sessions (session_id)
+    VALUES ($1)
+    ON CONFLICT (session_id) DO NOTHING
+    `,
+    [sessionId]
+  );
+}
