@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
-import { pool } from '@/lib/db/pool';
+import { getPgPool } from '@/lib/db/pool';
 
 export const DEMO_SESSION_COOKIE = 'opsdesk_session';
 
@@ -55,12 +55,13 @@ export function applySessionCookie(
 }
 
 export async function ensureTesterSessionRow(sessionId: string): Promise<void> {
-  await pool.query(
-    `
-    INSERT INTO tester_sessions (session_id)
-    VALUES ($1)
-    ON CONFLICT (session_id) DO NOTHING
-    `,
-    [sessionId]
-  );
-}
+    const pool = getPgPool();
+    await pool.query(
+      `
+      INSERT INTO tester_sessions (session_id)
+      VALUES ($1)
+      ON CONFLICT (session_id) DO NOTHING
+      `,
+      [sessionId]
+    );
+  }
