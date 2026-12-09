@@ -107,25 +107,24 @@ export async function POST(req: Request) {
     const sessionResult = await pool.query<{
       message_count: number;
       estimated_tokens: number;
-      last_request_at: string | Date | null;
-      recent_requests_1m: number;
+      escalation_count: number;
+      window_started_at: string | Date;
+      window_requests: number;
+      last_seen_at: string | Date | null;
     }>(
       `
       SELECT
         message_count,
         estimated_tokens,
-        last_request_at,
-        CASE
-          WHEN last_request_at IS NOT NULL AND last_request_at > NOW() - INTERVAL '1 minute'
-          THEN 1
-          ELSE 0
-        END AS recent_requests_1m
+        escalation_count,
+        window_started_at,
+        window_requests,
+        last_seen_at
       FROM tester_sessions
       WHERE session_id = $1
       `,
       [sessionId]
     );
-
     const sessionRow = sessionResult.rows[0];
     if (sessionRow) {
       if (sessionRow.message_count >= DEMO_LIMITS.maxMessagesPerSession) {
@@ -182,8 +181,7 @@ export async function POST(req: Request) {
       SET
         message_count = message_count + 1,
         estimated_tokens = estimated_tokens + $2,
-        last_request_at = NOW(),
-        updated_at = NOW()
+        last_seen_at = NOW()
       WHERE session_id = $1
       `,
       [sessionId, estimatedTurnTokens]
