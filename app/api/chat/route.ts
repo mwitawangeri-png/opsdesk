@@ -7,10 +7,10 @@ import {
 } from 'ai';
 import { getOpsDeskConfig } from '@/lib/config/opsdesk';
 import { searchSopsTool } from '@/lib/ai/tools/search-sops';
-import { escalateIssueTool } from '@/lib/ai/tools/escalate-issue';
+import { createEscalateIssueTool } from '@/lib/ai/tools/escalate-issue';
 import {
-  applySessionCookie,
   DEMO_LIMITS,
+  applySessionCookie,
   ensureTesterSessionRow,
   estimateTokensFromText,
   getOrCreateSessionId,
@@ -21,31 +21,39 @@ import { getPgPool } from '@/lib/db/pool';
 export const maxDuration = 30;
 
 function extractLatestUserText(messages: UIMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
+  for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (msg.role === 'user') {
-      const parts = Array.isArray(msg.parts) ? msg.parts : [];
-      const text = parts
-        .filter((p): p is { type: 'text'; text: string } => p.type === 'text' && typeof p.text === 'string')
-        .map((p) => p.text)
-        .join('\n')
-        .trim();
-      if (text) return text;
+      const partsText = Array.isArray(msg.parts)
+        ? msg.parts
+            .filter(
+              (p): p is { type: 'text'; text: string } =>
+                typeof p === 'object' &&
+                p !== null &&
+                p.type === 'text' &&
+                typeof (p as { text?: unknown }).text === 'string'
+            )
+            .map((p) => p.text)
+            .join('\n')
+        : '';
+      if (partsText.trim().length > 0) {
+        return partsText;
+      }
     }
   }
   return '';
 }
 
-function jsonWithSession(
-  body: Record<string, unknown>,
-  status: number,
-  sessionId?: string
+function jsonLimitResponse(
+  sessionId: string,
+  error: string,
+  status = 429
 ): Response {
-  const res = new Response(JSON.stringify(body), {
+  const res = new Response(JSON.stringify({ error }), {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
-  return sessionId ? applySessionCookie(res, sessionId) : res;
+  return applySessionCookie(res, sessionId);
 }
 
 export async function POST(req: Request) {
@@ -54,132 +62,145 @@ export async function POST(req: Request) {
   let messages: UIMessage[];
   try {
     const body = (await req.json()) as { messages?: unknown };
-    if (!Array.isArray(body?.messages) || body.messages.length === 0) {
-      return jsonWithSession(
-        { error: 'Invalid request: messages array is required.' },
-        400
+    if (!Array.isArray(body?.messages)) {
+      return new Response(
+        JSON.stringify({ error: 'Invalid request: messages array is required.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
     messages = body.messages as UIMessage[];
   } catch {
-    return jsonWithSession({ error: 'Invalid JSON request body.' }, 400);
-  }
-
-  const latestUserText = extractLatestUserText(messages);
-  if (latestUserText.length > DEMO_LIMITS.maxInputChars) {
-    return jsonWithSession(
-      {
-        error: `Message exceeds the ${DEMO_LIMITS.maxInputChars}-character demo limit.`,
-      },
-      400
-    );
+    return new Response(JSON.stringify({ error: 'Invalid JSON request body.' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 
   const bypassRateLimits = isBypassAuthorized(req);
   const { sessionId } = await getOrCreateSessionId();
-  const estimatedTurnTokens = estimateTokensFromText(latestUserText) + 1_200;
 
   if (!bypassRateLimits) {
+    const latestUserText = extractLatestUserText(messages);
+    if (latestUserText.length > DEMO_LIMITS.maxInputChars) {
+      return jsonLimitResponse(
+        sessionId,
+        `Input exceeds the ${DEMO_LIMITS.maxInputChars}-character demo limit.`,
+        400
+      );
+    }
+
+    const estimatedTurnTokens = estimateTokensFromText(latestUserText);
     await ensureTesterSessionRow(sessionId);
 
     const pool = getPgPool();
-    const sessionRes = await pool.query<{
+    const today = new Date().toISOString().slice(0, 10);
+
+    await pool.query(
+      `
+      INSERT INTO daily_demo_usage (usage_date, request_count, estimated_tokens)
+      VALUES ($1::date, 0, 0)
+      ON CONFLICT (usage_date) DO NOTHING
+      `,
+      [today]
+    );
+
+    const sessionResult = await pool.query<{
       message_count: number;
       estimated_tokens: number;
-      escalation_count: number;
-      window_started_at: string;
-      window_requests: number;
+      last_request_at: string | Date | null;
+      recent_requests_1m: number;
     }>(
       `
       SELECT
         message_count,
         estimated_tokens,
-        escalation_count,
-        window_started_at,
-        window_requests
+        last_request_at,
+        CASE
+          WHEN last_request_at IS NOT NULL AND last_request_at > NOW() - INTERVAL '1 minute'
+          THEN 1
+          ELSE 0
+        END AS recent_requests_1m
       FROM tester_sessions
       WHERE session_id = $1
       `,
       [sessionId]
     );
 
-    const sessionRow = sessionRes.rows[0];
+    const sessionRow = sessionResult.rows[0];
     if (sessionRow) {
-      const now = Date.now();
-      const windowStart = new Date(sessionRow.window_started_at).getTime();
-      const withinMinuteWindow = now - windowStart < 60_000;
-      const nextWindowRequests = withinMinuteWindow ? sessionRow.window_requests + 1 : 1;
-      const nextWindowStart = withinMinuteWindow ? sessionRow.window_started_at : new Date(now).toISOString();
-
-      if (nextWindowRequests > DEMO_LIMITS.maxRequestsPerMinute) {
-        return jsonWithSession(
-          { error: 'Too many requests. Please wait a moment and try again.' },
-          429,
-          sessionId
+      if (sessionRow.message_count >= DEMO_LIMITS.maxMessagesPerSession) {
+        return jsonLimitResponse(
+          sessionId,
+          `Live demo limit reached: maximum ${DEMO_LIMITS.maxMessagesPerSession} messages per session.`
         );
       }
-
       if (
-        sessionRow.message_count + 1 > DEMO_LIMITS.maxMessagesPerSession ||
-        sessionRow.estimated_tokens + estimatedTurnTokens > DEMO_LIMITS.maxEstimatedTokensPerSession
+        sessionRow.estimated_tokens + estimatedTurnTokens >
+        DEMO_LIMITS.maxEstimatedTokensPerSession
       ) {
-        return jsonWithSession(
-          {
-            error:
-              'You have reached the live demo session limit. Please reach out if you would like a full walkthrough.',
-          },
-          429,
-          sessionId
+        return jsonLimitResponse(
+          sessionId,
+          `Live demo token cap reached for this session (${DEMO_LIMITS.maxEstimatedTokensPerSession.toLocaleString()} estimated tokens).`
         );
       }
-
-      const dailyRes = await pool.query<{
-        request_count: number;
-        estimated_tokens: number;
-      }>(
-        `
-        INSERT INTO daily_demo_usage (usage_date, request_count, estimated_tokens)
-        VALUES (CURRENT_DATE, 1, $1)
-        ON CONFLICT (usage_date) DO UPDATE
-        SET
-          request_count = daily_demo_usage.request_count + 1,
-          estimated_tokens = daily_demo_usage.estimated_tokens + $1,
-          updated_at = NOW()
-        RETURNING request_count, estimated_tokens
-        `,
-        [estimatedTurnTokens]
-      );
-
-      const dailyRow = dailyRes.rows[0];
-      if (
-        dailyRow &&
-        (dailyRow.request_count > DEMO_LIMITS.maxDailyRequests ||
-          dailyRow.estimated_tokens > DEMO_LIMITS.maxDailyEstimatedTokens)
-      ) {
-        return jsonWithSession(
-          {
-            error:
-              'Daily public demo capacity has been reached for today. Please try again tomorrow.',
-          },
-          429,
-          sessionId
-        );
-      }
-
-      await pool.query(
-        `
-        UPDATE tester_sessions
-        SET
-          message_count = message_count + 1,
-          estimated_tokens = estimated_tokens + $2,
-          window_started_at = $3::timestamptz,
-          window_requests = $4,
-          last_seen_at = NOW()
-        WHERE session_id = $1
-        `,
-        [sessionId, estimatedTurnTokens, nextWindowStart, nextWindowRequests]
-      );
     }
+
+    const dailyResult = await pool.query<{
+      request_count: number;
+      estimated_tokens: number;
+    }>(
+      `
+      SELECT request_count, estimated_tokens
+      FROM daily_demo_usage
+      WHERE usage_date = $1::date
+      `,
+      [today]
+    );
+
+    const dailyRow = dailyResult.rows[0];
+    if (dailyRow) {
+      if (dailyRow.request_count >= DEMO_LIMITS.maxDailyRequests) {
+        return jsonLimitResponse(
+          sessionId,
+          'Daily live demo request limit reached. Please try again tomorrow.'
+        );
+      }
+      if (
+        dailyRow.estimated_tokens + estimatedTurnTokens >
+        DEMO_LIMITS.maxDailyEstimatedTokens
+      ) {
+        return jsonLimitResponse(
+          sessionId,
+          'Daily live demo token budget reached. Please try again tomorrow.'
+        );
+      }
+    }
+
+    await pool.query(
+      `
+      UPDATE tester_sessions
+      SET
+        message_count = message_count + 1,
+        estimated_tokens = estimated_tokens + $2,
+        last_request_at = NOW(),
+        updated_at = NOW()
+      WHERE session_id = $1
+      `,
+      [sessionId, estimatedTurnTokens]
+    );
+
+    await pool.query(
+      `
+      INSERT INTO daily_demo_usage (usage_date, request_count, estimated_tokens)
+      VALUES ($1::date, 1, $2)
+      ON CONFLICT (usage_date)
+      DO UPDATE SET
+        request_count = daily_demo_usage.request_count + 1,
+        estimated_tokens = daily_demo_usage.estimated_tokens + EXCLUDED.estimated_tokens,
+        updated_at = NOW()
+      `,
+      [today, estimatedTurnTokens]
+    );
   }
 
   const result = streamText({
@@ -194,7 +215,7 @@ export async function POST(req: Request) {
     messages: await convertToModelMessages(messages),
     tools: {
       searchSops: searchSopsTool,
-      escalateIssue: escalateIssueTool,
+      escalateIssue: createEscalateIssueTool({ sessionId, bypassRateLimits }),
     },
     stopWhen: isStepCount(config.maxSteps),
     onError({ error }) {
