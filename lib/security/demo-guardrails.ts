@@ -65,3 +65,32 @@ export async function ensureTesterSessionRow(sessionId: string): Promise<void> {
       [sessionId]
     );
   }
+
+
+  export async function tryConsumeSessionEscalation(
+    sessionId: string
+  ): Promise<{ allowed: boolean; remaining: number }> {
+    const pool = getPgPool();
+    const res = await pool.query<{ escalation_count: number }>(
+      `
+      UPDATE tester_sessions
+      SET
+        escalation_count = escalation_count + 1,
+        last_seen_at = NOW()
+      WHERE session_id = $1
+        AND escalation_count < $2
+      RETURNING escalation_count
+      `,
+      [sessionId, DEMO_LIMITS.maxEscalationsPerSession]
+    );
+  
+    if (res.rowCount === 0) {
+      return { allowed: false, remaining: 0 };
+    }
+  
+    const used = res.rows[0].escalation_count;
+    return {
+      allowed: true,
+      remaining: Math.max(0, DEMO_LIMITS.maxEscalationsPerSession - used),
+    };
+  }
