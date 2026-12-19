@@ -2,10 +2,53 @@
 
 import { useState } from 'react';
 import { useChat } from '@ai-sdk/react';
-import { MarkdownMessage } from './markdown-message';
+import { MarkdownMessage } from '@/components/markdown-message';
 
 interface OpsDeskWidgetProps {
   brandName: string;
+}
+
+function formatChatError(error: Error): { message: string; isRateLimit: boolean } {
+  const raw = error.message?.trim() || '';
+  let parsedMessage = raw;
+
+  // useChat often puts the server's JSON body (or HTTP status text) inside error.message
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
+      if (typeof parsed.error === 'string' && parsed.error.trim()) {
+        parsedMessage = parsed.error.trim();
+      } else if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        parsedMessage = parsed.message.trim();
+      }
+    } catch {
+      // Keep raw string if not valid JSON
+    }
+  }
+
+  const lower = `${raw} ${parsedMessage}`.toLowerCase();
+  const isRateLimit =
+    lower.includes('429') ||
+    lower.includes('too many requests') ||
+    lower.includes('demo limit') ||
+    lower.includes('session limit') ||
+    (lower.includes('daily') && lower.includes('limit')) ||
+    lower.includes('capacity');
+
+  if (isRateLimit) {
+    return {
+      isRateLimit: true,
+      message:
+        parsedMessage && !parsedMessage.toLowerCase().includes('fetch')
+          ? parsedMessage
+          : 'Demo usage limit reached. Please wait a bit or try again later.',
+    };
+  }
+
+  return {
+    isRateLimit: false,
+    message: 'Something went wrong. Please try again.',
+  };
 }
 
 export function OpsDeskWidget({ brandName }: OpsDeskWidgetProps) {
@@ -22,6 +65,8 @@ export function OpsDeskWidget({ brandName }: OpsDeskWidgetProps) {
     setInput('');
     await sendMessage({ text: trimmed });
   };
+
+  const formattedError = error ? formatChatError(error) : null;
 
   return (
     <div className="fixed bottom-5 right-5 z-50">
@@ -98,9 +143,16 @@ export function OpsDeskWidget({ brandName }: OpsDeskWidgetProps) {
               </div>
             )}
 
-            {error && (
-              <div className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700">
-                Something went wrong. Please try again.
+            {formattedError && (
+              <div
+                role="status"
+                className={
+                  formattedError.isRateLimit
+                    ? 'rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900'
+                    : 'rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700'
+                }
+              >
+                {formattedError.message}
               </div>
             )}
           </div>
