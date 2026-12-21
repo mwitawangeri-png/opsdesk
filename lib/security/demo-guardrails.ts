@@ -14,6 +14,12 @@ export const DEMO_LIMITS = {
   maxInputChars: 2_000,
 } as const;
 
+export interface RequestGeo {
+  countryCode: string;
+  region: string | null;
+  city: string | null;
+}
+
 export function estimateTokensFromText(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
@@ -54,15 +60,21 @@ export function applySessionCookie(
   return res;
 }
 
-export async function ensureTesterSessionRow(sessionId: string): Promise<void> {
+export async function ensureTesterSessionRow(sessionId: string, geo: RequestGeo): Promise<void> {
     const pool = getPgPool();
     await pool.query(
       `
-      INSERT INTO tester_sessions (session_id)
-      VALUES ($1)
-      ON CONFLICT (session_id) DO NOTHING
+      INSERT INTO tester_sessions (session_id, country_code, region, city)
+      VALUES ($1, $2, $3, $4)
+      ON CONFLICT (session_id) DO UPDATE SET
+        country_code = CASE
+          WHEN tester_sessions.country_code = 'UNKNOWN' THEN EXCLUDED.country_code
+          ELSE tester_sessions.country_code
+        END,
+        region = COALESCE(tester_sessions.region, EXCLUDED.region),
+        city = COALESCE(tester_sessions.city, EXCLUDED.city)
       `,
-      [sessionId]
+      [sessionId, geo.countryCode, geo.region, geo.city]
     );
   }
 
@@ -93,4 +105,25 @@ export async function ensureTesterSessionRow(sessionId: string): Promise<void> {
       allowed: true,
       remaining: Math.max(0, DEMO_LIMITS.maxEscalationsPerSession - used),
     };
+  }
+
+
+  export function getRequestGeo(req: Request): RequestGeo {
+    const rawCountry = req.headers.get('x-vercel-ip-country')?.trim().toUpperCase();
+    const countryCode = rawCountry && /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : 'UNKNOWN';
+  
+    const region = req.headers.get('x-vercel-ip-country-region')?.trim() || null;
+  
+    const rawCity = req.headers.get('x-vercel-ip-city')?.trim();
+    let city: string | null = null;
+    if (rawCity) {
+      try {
+        // Vercel URL-encodes city names (e.g. "New%20York")
+        city = decodeURIComponent(rawCity);
+      } catch {
+        city = rawCity;
+      }
+    }
+  
+    return { countryCode, region, city };
   }
