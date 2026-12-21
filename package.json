@@ -14,6 +14,7 @@
     "@ai-sdk/openai": "^4.0.125",
     "@ai-sdk/react": "^4.0.188",
     "@types/pg": "^8.23.1",
+    "@vercel/analytics": "^2.0.1",
     "ai": "^7.0.183",
     "dotenv": "^18.0.10",
     "next": "16.4.6",
