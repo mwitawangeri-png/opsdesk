@@ -337,6 +337,32 @@ export default function HomePage() {
             ))}
           </div>
         </section>
+        {/* Scheduling CTA */}
+<section className="mt-10 rounded-2xl border border-zinc-200 bg-zinc-900 p-8 text-white shadow-sm sm:p-10">
+  <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
+    <div className="max-w-xl">
+      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+        Ready to Deploy
+      </p>
+      <h2 className="mt-2 text-2xl font-bold tracking-tight">
+        See {brandName} wired to your own SOPs
+      </h2>
+      <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+        Book a quick 15-minute walkthrough to map out your company playbooks,
+        approval limits, and escalation workflows.
+      </p>
+    </div>
+
+    <a
+      href="https://calendar.app.google/vsANtbZtCMaKAuK89"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-zinc-900 transition hover:bg-zinc-200"
+    >
+      Book a 15-Min Walkthrough
+    </a>
+  </div>
+</section>
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
