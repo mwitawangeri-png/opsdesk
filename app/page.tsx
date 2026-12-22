@@ -66,6 +66,10 @@ const trustPillars = [
   },
 ];
 
+const WALKTHROUGH_YOUTUBE_ID = 'T6tyTGneqFQ';
+const WALKTHROUGH_WATCH_URL = `https://www.youtube.com/watch?v=${WALKTHROUGH_YOUTUBE_ID}`;
+const WALKTHROUGH_EMBED_URL = `https://www.youtube-nocookie.com/embed/${WALKTHROUGH_YOUTUBE_ID}?rel=0`;
+
 export default function HomePage() {
   const { brandName } = getOpsDeskConfig();
 
@@ -90,6 +94,7 @@ export default function HomePage() {
             <a href="#how-it-works" className="transition hover:text-slate-900">
               How It Works
             </a>
+            <a href="#walkthrough" className="transition hover:text-slate-900">Walkthrough</a>
             <a href="#live-test" className="transition hover:text-slate-900">
               Live Demo
             </a>
@@ -266,6 +271,45 @@ export default function HomePage() {
             </div>
           </div>
         </section>
+        
+        {/* Video Walkthrough */}
+        <section id="walkthrough" className="mx-auto max-w-6xl px-6 py-16">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">
+                  Walkthrough
+                </p>
+                <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+                  Watch {brandName} in action
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  See how {brandName} handles SOP lookups, a $750 refund exception, and
+                  audit logging.
+                </p>
+              </div>
+              <a
+                href={WALKTHROUGH_WATCH_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-slate-700 underline underline-offset-4 hover:text-slate-900"
+              >
+                Watch on YouTube
+              </a>
+            </div>
+
+            <div className="mt-6 aspect-video w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950">
+              <iframe
+                className="h-full w-full"
+                src={WALKTHROUGH_EMBED_URL}
+                title={`${brandName} SOP & Escalation Triage Walkthrough`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
+            </div>
+          </div>
+        </section>
 
         {/* Interactive Sandbox Callout */}
         <section id="live-test" className="mx-auto max-w-6xl px-6 py-16">
@@ -338,31 +382,33 @@ export default function HomePage() {
           </div>
         </section>
         {/* Scheduling CTA */}
-<section className="mt-10 rounded-2xl border border-zinc-200 bg-zinc-900 p-8 text-white shadow-sm sm:p-10">
-  <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
-    <div className="max-w-xl">
-      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-        Ready to Deploy
-      </p>
-      <h2 className="mt-2 text-2xl font-bold tracking-tight">
-        See {brandName} wired to your own SOPs
-      </h2>
-      <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-        Book a quick 15-minute walkthrough to map out your company playbooks,
-        approval limits, and escalation workflows.
-      </p>
-    </div>
+        <section className="mx-auto max-w-6xl px-6 pb-20">
+          <div className="rounded-2xl border border-slate-200 bg-slate-900 p-8 text-white shadow-sm sm:p-10">
+            <div className="flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-center">
+              <div className="max-w-xl">
+                <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
+                  Ready to Deploy
+                </p>
+                <h2 className="mt-2 text-2xl font-bold tracking-tight">
+                  See {brandName} wired to your own SOPs
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-300">
+                  Book a quick 15-minute walkthrough to map out your company playbooks,
+                  approval limits, and escalation workflows.
+                </p>
+              </div>
 
-    <a
-      href="https://calendar.app.google/vsANtbZtCMaKAuK89"
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-zinc-900 transition hover:bg-zinc-200"
-    >
-      Book a 15-Min Walkthrough
-    </a>
-  </div>
-</section>
+              <a
+                href="https://calendar.app.google/vsANtbZtCMaKAuK89"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-5 py-3 text-sm font-semibold text-slate-900 transition hover:bg-slate-200"
+              >
+                Book a 15-Min Walkthrough
+              </a>
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
